@@ -1,0 +1,31 @@
+import { z } from "zod";
+import { CHAPTER_STATUS, MEMBERSHIP_STATUS } from "@/lib/domain/status";
+import { ROLE } from "@/lib/domain/roles";
+
+export const roleSchema = z.enum([
+  ROLE.SUPER_ADMIN,
+  ROLE.HQ_ADMIN,
+  ROLE.FINANCE_ADMIN,
+  ROLE.COMPLIANCE_ADMIN,
+  ROLE.CHAPTER_HEAD,
+  ROLE.CHAPTER_MANAGER,
+  ROLE.DJ,
+  ROLE.STAFF,
+  ROLE.ARTIST,
+  ROLE.CONTRACTOR,
+  ROLE.VIEWER
+]);
+
+export const membershipStatusSchema = z.enum([
+  MEMBERSHIP_STATUS.ACTIVE,
+  MEMBERSHIP_STATUS.INVITED,
+  MEMBERSHIP_STATUS.SUSPENDED,
+  MEMBERSHIP_STATUS.ARCHIVED
+]);
+
+export const chapterStatusSchema = z.enum([
+  CHAPTER_STATUS.ACTIVE,
+  CHAPTER_STATUS.RESTRICTED,
+  CHAPTER_STATUS.SUSPENDED,
+  CHAPTER_STATUS.ARCHIVED
+]);
