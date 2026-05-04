@@ -672,7 +672,7 @@ export async function listObligationsForHq(chapterId?: string) {
 
   let query = supabase
     .from("fee_obligations")
-    .select("*")
+    .select("*, chapter:chapters(name)")
     .order("due_at", { ascending: false });
 
   if (chapterId) {

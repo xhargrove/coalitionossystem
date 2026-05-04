@@ -41,7 +41,7 @@ $$;
 create table if not exists public.bookings (
   id uuid primary key default gen_random_uuid(),
   chapter_id uuid not null references public.chapters(id) on delete restrict,
-  created_by_user_id uuid not null references auth.users(id) on delete set null,
+  created_by_user_id uuid not null references auth.users(id) on delete restrict,
   version int not null default 1,
   status text not null,
   payout_status text not null default 'none',
@@ -597,7 +597,7 @@ $$;
 drop trigger if exists trg_booking_participant_chapter_match on public.booking_participants;
 create trigger trg_booking_participant_chapter_match
 before insert or update on public.booking_participants
-for each row execute function public.trg_booking_participant_chapter_match();
+for each row execute procedure public.trg_booking_participant_chapter_match();
 
 -- Audit row on booking insert (chapter users cannot insert booking_events directly)
 create or replace function public.trg_bookings_audit_insert()
@@ -626,7 +626,7 @@ $$;
 drop trigger if exists trg_bookings_audit_insert on public.bookings;
 create trigger trg_bookings_audit_insert
 after insert on public.bookings
-for each row execute function public.trg_bookings_audit_insert();
+for each row execute procedure public.trg_bookings_audit_insert();
 
 create or replace function public.trg_booking_participants_audit_ins()
 returns trigger
@@ -675,12 +675,12 @@ $$;
 drop trigger if exists trg_booking_participants_audit_ins on public.booking_participants;
 create trigger trg_booking_participants_audit_ins
 after insert on public.booking_participants
-for each row execute function public.trg_booking_participants_audit_ins();
+for each row execute procedure public.trg_booking_participants_audit_ins();
 
 drop trigger if exists trg_booking_participants_audit_del on public.booking_participants;
 create trigger trg_booking_participants_audit_del
 after delete on public.booking_participants
-for each row execute function public.trg_booking_participants_audit_del();
+for each row execute procedure public.trg_booking_participants_audit_del();
 
 -- ---------------------------------------------------------------------------
 -- RLS

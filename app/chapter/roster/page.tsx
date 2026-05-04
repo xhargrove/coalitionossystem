@@ -1,11 +1,19 @@
 import { findPermissionMembership, requireUserContext } from "@/lib/auth/context";
+import { redirectDjOnlyToPortal } from "@/lib/auth/djWorkspace";
 import { isChapterOperationError } from "@/lib/server/chapterErrors";
 import { listMembershipsForChapterRoster } from "@/lib/server/membershipOperations";
+import {
+  formatMembershipStatus,
+  formatRoleLabel,
+  rosterAccountEmail,
+  rosterPersonLabel
+} from "@/lib/product/formatting";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
 export default async function ChapterRosterPage() {
+  await redirectDjOnlyToPortal();
   const context = await requireUserContext();
   if (!findPermissionMembership(context, "chapter.roster.view")) {
     redirect("/");
@@ -22,57 +30,59 @@ export default async function ChapterRosterPage() {
   }
 
   return (
-    <main style={{ padding: "2rem", maxWidth: 1200 }}>
-      <h1>Chapter roster</h1>
-      <p>
-        Chapter-scoped roster (single chapter per your active membership). Mutations are enforced
-        server-side and in the database.
+    <main className="cos-main cos-main--xl">
+      <p className="cos-backlink">
+        <a href="/chapter">← Chapter overview</a>
       </p>
-      <section style={{ marginTop: "1rem" }}>
-        <h2>Members</h2>
+      <h1 className="cos-page-title">Team roster</h1>
+      <p className="cos-page-subtitle">
+        People in your chapter with their Coalition roles. Updates go through approved workflows — not from this table.
+      </p>
+
+      <section className="cos-panel">
+        <h2 className="cos-section-title">People</h2>
         {data.memberships.length === 0 ? (
-          <p>No memberships in this chapter yet.</p>
+          <p className="cos-empty-honest">No one is listed for this chapter yet.</p>
         ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>User id</th>
-                <th style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>Role</th>
-                <th style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>Status</th>
-                <th style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>Contact</th>
-                <th style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>Display</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.memberships.map((row) => (
-                <tr key={row.id}>
-                  <td style={{ padding: "0.35rem 0", fontSize: 12 }}>{row.user_id}</td>
-                  <td>{row.role}</td>
-                  <td>{row.status}</td>
-                  <td>{row.contact_email ?? "—"}</td>
-                  <td>{row.display_name ?? "—"}</td>
+          <div className="cos-table-wrap">
+            <table className="cos-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  {data.canViewRosterPii ? <th>Email</th> : null}
+                  {data.canViewRosterPii ? <th>User ID</th> : null}
+                  <th>Role</th>
+                  <th>Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.memberships.map((row) => (
+                  <tr key={row.id}>
+                    <td>{rosterPersonLabel(row)}</td>
+                    {data.canViewRosterPii ? <td>{rosterAccountEmail(row)}</td> : null}
+                    {data.canViewRosterPii ? (
+                      <td style={{ fontSize: "0.8rem", fontFamily: "ui-monospace, monospace" }}>{row.user_id}</td>
+                    ) : null}
+                    <td>{formatRoleLabel(row.role)}</td>
+                    <td>{formatMembershipStatus(row.status)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </section>
-      <section style={{ marginTop: "1.5rem" }}>
-        <h2>Chapter API</h2>
-        <ul>
-          <li>
-            <code>POST /api/chapter/people/invite</code>
-          </li>
-          <li>
-            <code>PATCH /api/chapter/memberships/:id/status</code>
-          </li>
-          <li>
-            <code>PATCH /api/chapter/memberships/:id/profile</code>
-          </li>
-          <li>
-            <code>PATCH /api/chapter/roster/:membershipId/role</code>
-          </li>
-        </ul>
+        {data.canViewRosterPii ? (
+          <p className="cos-muted-block" style={{ marginTop: "1rem", marginBottom: 0 }}>
+            <strong>Email</strong> is the sign-in address when the server can read Auth metadata; otherwise it falls back
+            to the contact saved on the person&apos;s record. <strong>User ID</strong> is the stable Coalition account id
+            for support logs.
+          </p>
+        ) : (
+          <p className="cos-muted-block" style={{ marginTop: "1rem", marginBottom: 0 }}>
+            You can see who is in the chapter and their role. <strong>Email and user ids</strong> are limited to Coalition
+            platform owners (super admins).
+          </p>
+        )}
       </section>
     </main>
   );

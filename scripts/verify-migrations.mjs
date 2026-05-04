@@ -120,6 +120,29 @@ const checks = [
     sql: `select 1 from pg_proc p
           join pg_namespace n on n.oid = p.pronamespace
           where n.nspname = 'public' and p.proname = 'current_user_can_read_booking_row'`
+  },
+  {
+    label: "table public.booking_internal_notes (Phase 9 operator-only notes)",
+    sql: `select 1 from information_schema.tables
+          where table_schema = 'public' and table_name = 'booking_internal_notes'`
+  },
+  {
+    label: "function public.current_user_can_manage_booking_operator_notes",
+    sql: `select 1 from pg_proc p
+          join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.proname = 'current_user_can_manage_booking_operator_notes'`
+  },
+  {
+    label: "function public.booking_replacement_assign_atomic (Phase 9)",
+    sql: `select 1 from pg_proc p
+          join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.proname = 'booking_replacement_assign_atomic'`
+  },
+  {
+    label: "function public.booking_operator_notes_patch_atomic (Phase 9)",
+    sql: `select 1 from pg_proc p
+          join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public' and p.proname = 'booking_operator_notes_patch_atomic'`
   }
 ];
 
@@ -128,13 +151,41 @@ const client = new pg.Client({
   ssl: DATABASE_URL.includes("localhost") ? false : { rejectUnauthorized: false }
 });
 
-await client.connect();
+function databaseUrlHost() {
+  try {
+    return new URL(DATABASE_URL).hostname;
+  } catch {
+    return "(could not parse DATABASE_URL)";
+  }
+}
+
+try {
+  await client.connect();
+} catch (err) {
+  const code = err?.code;
+  const host = databaseUrlHost();
+  console.error(`FAIL: could not connect to Postgres (${code ?? err?.message ?? "unknown"}).`);
+  if (code === "ENOTFOUND") {
+    console.error(
+      `DNS did not resolve host: ${host}\n` +
+        "Common cause: the direct host db.<project-ref>.supabase.co often has only IPv6 in DNS; IPv4-only networks and some resolvers fail with ENOTFOUND.\n" +
+        "Fix (recommended): Supabase Dashboard → Project Settings → Database → copy the Session pooler (or Transaction pooler) Connection string → URI, put your DB password in it, and set DATABASE_URL to that. Pooler hosts (*.pooler.supabase.com) usually resolve on IPv4.\n" +
+        "Also check: password is the database user password from the dashboard, not API keys; project ref matches; try DNS 1.1.1.1 or 8.8.8.8 if a resolver still fails."
+    );
+  } else {
+    console.error(String(err?.message ?? err));
+  }
+  process.exit(2);
+}
 
 try {
   for (const { label, sql } of checks) {
     const result = await client.query(sql);
     if (result.rowCount === 0) {
       console.error(`FAIL: ${label}`);
+      console.error(
+        "Hint: apply every file in supabase/migrations/ to this database in timestamp order (e.g. `supabase db push` from the repo root), then re-run."
+      );
       process.exit(1);
     }
     console.log(`OK: ${label}`);

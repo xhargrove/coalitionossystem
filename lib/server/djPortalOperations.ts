@@ -49,7 +49,8 @@ export async function listDjAssignments(chapterId: string) {
     .from("booking_participants")
     .select("id, booking_id, assignment_state, participant_role, created_at")
     .eq("membership_id", m.membershipId)
-    .neq("assignment_state", ASSIGNMENT_STATE.REMOVED);
+    .neq("assignment_state", ASSIGNMENT_STATE.REMOVED)
+    .neq("assignment_state", ASSIGNMENT_STATE.SUPERSEDED);
 
   if (pErr) {
     throw new ChapterOperationError(pErr.message, 500, "list_failed");
@@ -115,7 +116,9 @@ export async function getDjBookingDetail(bookingId: string, chapterId: string): 
 
   const { data: booking, error: bErr } = await supabase
     .from("bookings")
-    .select("*")
+    .select(
+      "id, event_title, event_starts_at, event_ends_at, location_text, status, payout_status, currency, notes, chapter_id"
+    )
     .eq("id", bookingId)
     .eq("chapter_id", chapterId)
     .maybeSingle();

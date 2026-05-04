@@ -1,4 +1,6 @@
+import { WorkflowBadge } from "@/components/product/WorkflowBadge";
 import { findDjPortalMembership, requireUserContext } from "@/lib/auth/context";
+import { redirectIfDjOnboardingIncomplete } from "@/lib/auth/djOnboarding";
 import { getDjPayoutVisibilityList } from "@/lib/server/djPortalOperations";
 import { isChapterOperationError } from "@/lib/server/chapterErrors";
 import { redirect } from "next/navigation";
@@ -14,8 +16,8 @@ export default async function DjPayoutPage({
   const chapterId = searchParams.chapterId;
   if (!chapterId) {
     return (
-      <main style={{ padding: "2rem" }}>
-        <p>Missing chapterId.</p>
+      <main className="cos-main cos-main--md">
+        <p className="cos-page-subtitle">Add <code className="cos-code">?chapterId=</code> to open payout visibility.</p>
       </main>
     );
   }
@@ -25,15 +27,17 @@ export default async function DjPayoutPage({
     redirect("/chapter");
   }
 
+  await redirectIfDjOnboardingIncomplete(context.userId, chapterId);
+
   let data: Awaited<ReturnType<typeof getDjPayoutVisibilityList>>;
   try {
     data = await getDjPayoutVisibilityList(chapterId);
   } catch (error) {
     if (isChapterOperationError(error) && error.statusCode === 403) {
       return (
-        <main style={{ padding: "2rem" }}>
-          <h1>Payout visibility</h1>
-          <p>Your role does not include payout visibility for DJs.</p>
+        <main className="cos-main cos-main--md">
+          <h1 className="cos-page-title">Payout visibility</h1>
+          <p className="cos-page-subtitle">Your role does not include payout visibility for DJs.</p>
         </main>
       );
     }
@@ -41,25 +45,50 @@ export default async function DjPayoutPage({
   }
 
   return (
-    <main style={{ padding: "2rem", maxWidth: 800 }}>
-      <p>
-        <a href="/chapter/dj">← DJ workspace</a>
+    <main className="cos-main cos-main--lg">
+      <p className="cos-backlink">
+        <a href={`/chapter/dj?chapterId=${encodeURIComponent(chapterId)}`}>← DJ workspace</a>
       </p>
-      <h1>Payout visibility</h1>
-      <p>Control-state only — Coalition OS does not process payouts in this phase.</p>
+      <p className="cos-ops-kicker">DJ · payouts</p>
+      <h1 className="cos-page-title">Payout visibility</h1>
+      <p className="cos-page-subtitle">
+        Control-state only — Coalition OS does not execute payouts in-app. You see line-level share when HQ approved
+        commission for you.
+      </p>
       {data.items.length === 0 ? (
-        <p>No accepted/completed assignments with payout data in this chapter.</p>
+        <p className="cos-empty-honest">No accepted/completed assignments with payout data in this chapter.</p>
       ) : (
-        <ul>
-          {data.items.map((row) => (
-            <li key={row.bookingId} style={{ marginBottom: "0.75rem" }}>
-              <strong>{row.eventTitle}</strong> — payout: {row.payoutStatus}
-              {row.myShareAmountMinor !== null
-                ? ` · your line: ${(row.myShareAmountMinor / 100).toFixed(2)} ${row.currency}`
-                : null}
-            </li>
-          ))}
-        </ul>
+        <div className="cos-table-wrap">
+          <table className="cos-table">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Payout control</th>
+                <th>Your line</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((row) => (
+                <tr key={row.bookingId}>
+                  <td>
+                    <strong>{row.eventTitle}</strong>
+                    <div className="cos-text-muted" style={{ fontSize: "0.85rem", marginTop: "0.15rem" }}>
+                      <code className="cos-code">{row.bookingId}</code>
+                    </div>
+                  </td>
+                  <td>
+                    <WorkflowBadge>{row.payoutStatus}</WorkflowBadge>
+                  </td>
+                  <td>
+                    {row.myShareAmountMinor !== null
+                      ? `${(row.myShareAmountMinor / 100).toFixed(2)} ${row.currency}`
+                      : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </main>
   );

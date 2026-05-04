@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { jsonFromChapterError } from "@/lib/api/mapChapterError";
+import { resolveRouteParams } from "@/lib/api/resolveRouteParams";
 import {
   hqApproveBooking,
   hqCancelBooking,
@@ -16,10 +17,10 @@ export const dynamic = "force-dynamic";
 
 export async function POST(
   request: Request,
-  context: { params: { bookingId: string } }
+  context: { params: { bookingId: string } | Promise<{ bookingId: string }> }
 ) {
   try {
-    const { bookingId } = context.params;
+    const { bookingId } = await resolveRouteParams(context.params);
     const body = await request.json();
     const action = body?.action as string;
 

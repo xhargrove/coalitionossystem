@@ -10,6 +10,7 @@ import { canActorMutateRoster } from "@/lib/domain/chapterLifecycle";
 import { canChapterHeadManageRole } from "@/lib/domain/chapterRoster";
 import { canActorAssignMembershipRole } from "@/lib/domain/membershipAssignment";
 import { canTransitionMembershipStatus } from "@/lib/domain/membershipLifecycle";
+import { applyChapterRosterPiiPolicy, canViewChapterRosterPii } from "@/lib/domain/rosterVisibility";
 import { isHqRole } from "@/lib/domain/permissions";
 import type { Role } from "@/lib/domain/roles";
 import { ROLE } from "@/lib/domain/roles";
@@ -27,6 +28,7 @@ import {
   membershipStatusUpdateBodySchema,
   provisionMemberSchema
 } from "@/lib/validation/membership";
+import { enrichRosterWithSignInEmail } from "@/lib/server/authUserLookup";
 import { chapterRosterRoleUpdateSchema } from "@/lib/validation/chapter";
 
 async function requireContext(): Promise<UserContext> {
@@ -78,7 +80,7 @@ export async function listMembershipsHqDirectory() {
       "list_failed"
     );
   }
-  return data ?? [];
+  return await enrichRosterWithSignInEmail(data ?? []);
 }
 
 export async function listMembershipsForChapterRoster() {
@@ -103,7 +105,11 @@ export async function listMembershipsForChapterRoster() {
       "roster_failed"
     );
   }
-  return { chapterId: chapterActor.chapterId, memberships: data ?? [] };
+  const canViewRosterPii = canViewChapterRosterPii(context, chapterActor);
+  const raw = data ?? [];
+  const enriched = canViewRosterPii ? await enrichRosterWithSignInEmail(raw) : raw;
+  const memberships = applyChapterRosterPiiPolicy(enriched, canViewRosterPii);
+  return { chapterId: chapterActor.chapterId, memberships, canViewRosterPii };
 }
 
 export async function inviteMember(raw: unknown) {

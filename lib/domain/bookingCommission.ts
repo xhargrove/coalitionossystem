@@ -1,3 +1,7 @@
+import {
+  minimumOrgHqShareMinorUnits,
+  orgRetentionPercentDisplay
+} from "@/lib/domain/chapterEventFeePolicy";
 import { COMMISSION_LINE_TYPE, type CommissionLineType } from "@/lib/domain/bookingSemantics";
 
 export type CommissionLineInput = {
@@ -44,5 +48,35 @@ export function assertCommissionLinesMatchGross(params: {
   }
   if (sum !== grossAmountMinor) {
     throw new Error("Commission lines must sum to gross booking amount.");
+  }
+}
+
+/**
+ * After gross integrity checks: if the chapter did not attest prepaid per-event fee, HQ (org) lines must cover at least
+ * {@link minimumOrgHqShareMinorUnits} so the organization retains the policy share of gross revenue.
+ */
+export function assertCommissionLinesMeetPerEventFeeRetention(params: {
+  grossAmountMinor: number;
+  chapterPerEventFeePrepaid: boolean;
+  lines: CommissionLineInput[];
+}): void {
+  assertCommissionLinesMatchGross({
+    grossAmountMinor: params.grossAmountMinor,
+    lines: params.lines
+  });
+  if (params.chapterPerEventFeePrepaid) {
+    return;
+  }
+  let hqSum = 0;
+  for (const line of params.lines) {
+    if (line.lineType === COMMISSION_LINE_TYPE.HQ) {
+      hqSum += line.amountMinor;
+    }
+  }
+  const minHq = minimumOrgHqShareMinorUnits(params.grossAmountMinor);
+  if (hqSum < minHq) {
+    throw new Error(
+      `When the per-event fee is not prepaid, organization (HQ) commission lines must total at least ${minHq} minor units (${orgRetentionPercentDisplay()} of ${params.grossAmountMinor} gross). Current HQ total: ${hqSum}.`
+    );
   }
 }

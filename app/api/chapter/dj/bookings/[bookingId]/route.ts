@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { jsonFromChapterError } from "@/lib/api/mapChapterError";
+import { resolveRouteParams } from "@/lib/api/resolveRouteParams";
 import { getDjBookingDetail } from "@/lib/server/djPortalOperations";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
   request: Request,
-  context: { params: { bookingId: string } }
+  context: { params: { bookingId: string } | Promise<{ bookingId: string }> }
 ) {
   try {
     const url = new URL(request.url);
@@ -14,7 +15,8 @@ export async function GET(
     if (!chapterId) {
       return NextResponse.json({ error: "chapterId required" }, { status: 400 });
     }
-    const detail = await getDjBookingDetail(context.params.bookingId, chapterId);
+    const { bookingId } = await resolveRouteParams(context.params);
+    const detail = await getDjBookingDetail(bookingId, chapterId);
     return NextResponse.json(detail);
   } catch (error) {
     return jsonFromChapterError(error);

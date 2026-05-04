@@ -6,9 +6,9 @@ export const chapterCreateSchema = z.object({
   name: z.string().min(2).max(120),
   slug: z
     .string()
-    .min(2)
-    .max(120)
-    .regex(/^[a-z0-9-]+$/),
+    .trim()
+    .transform((s) => s.toLowerCase())
+    .pipe(z.string().min(2).max(120).regex(/^[a-z0-9-]+$/)),
   profileSummary: z.string().max(500).optional(),
   city: z.string().max(120).optional(),
   region: z.string().max(120).optional(),

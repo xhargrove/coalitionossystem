@@ -5,6 +5,7 @@ export const ASSIGNMENT_STATE = {
   PENDING_RESPONSE: "pending_response",
   ACCEPTED: "accepted",
   DECLINED: "declined",
+  SUPERSEDED: "superseded",
   REMOVED: "removed",
   COMPLETED: "completed"
 } as const;

@@ -2,6 +2,8 @@
 
 This document is the canonical checklist for proving **Phase 1–8** foundations: auth/session, chapter operations, people, chapter fee finance, atomic payments and restriction-readiness, lifecycle policy governance, bookings/commissions (revenue subsystem), and the DJ portal with assignment workflow and payout visibility. **Chapter fee finance** and **booking revenue** are intentionally separate domains—see §7 vs §10.
 
+**Related docs:** [`HANDOFF.md`](./HANDOFF.md) (onboarding + quality gate summary), [`XCODE_ATTACH_READINESS.md`](./XCODE_ATTACH_READINESS.md) (web vs native shell / Xcode), [`LIVE_RUNTIME_MATRIX.md`](./LIVE_RUNTIME_MATRIX.md), [`AUTH_VERIFICATION_MATRIX.md`](./AUTH_VERIFICATION_MATRIX.md).
+
 ## 1. Environment variables
 
 | Variable | Required for | Notes |
@@ -10,7 +12,13 @@ This document is the canonical checklist for proving **Phase 1–8** foundations
 | `SUPABASE_ANON_KEY` | App auth (browser + server client) | Must be the real anon key; placeholder values are flagged by `getRuntimeReadiness()` in `lib/validation/readiness.ts`. |
 | `SUPABASE_SERVICE_ROLE_KEY` | `npm run seed:dev` | **Server-only.** Never expose to clients or commit. |
 | `DATABASE_URL` | `npm run verify:migrations` | Direct Postgres connection string (e.g. Supabase **Session mode** pooler or direct). Not used by the Next.js app at runtime. |
-| `APP_BASE_URL` | `npm run verify:live` (optional) | e.g. `http://localhost:3000` — enables an extra check that `GET /api/hq/chapters` returns **401** without cookies (middleware). Requires dev server running. |
+| `APP_BASE_URL` | `npm run verify:live` (optional); `npm run verify:auth-routing` | e.g. `http://localhost:3000` — with `npm run dev` running, enables HTTP smoke for auth redirects/cookies/middleware (`verify:auth-routing`) and the unauthenticated API probe in `verify:live`. |
+| `STRIPE_SECRET_KEY` | Bar module (optional) | Platform key for Stripe Connect + Checkout. Without it, bar checkout and webhooks return 503. |
+| `STRIPE_PLATFORM_WEBHOOK_SECRET` | Bar (optional) | Verifies `POST /api/bar/webhooks/platform` (e.g. `account.updated`). |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | Bar (optional) | Verifies `POST /api/bar/webhooks/connect` (e.g. `checkout.session.completed` on connected accounts). |
+| `NEXT_PUBLIC_APP_URL` | Bar (optional) | Public base URL for Checkout success/cancel and Connect Account Links. |
+
+**Bar sales (QR + Connect):** see [`docs/BAR.md`](./BAR.md) for module boundaries, routes, and local `stripe listen` setup. Apply migration `20260419130000_bar_sales.sql` with `supabase db push` before using the bar UI.
 
 Optional: add `DATABASE_URL` to `.env.local` (gitignored) for migration verification only.
 
@@ -32,7 +40,7 @@ Requires `DATABASE_URL`:
 npm run verify:migrations
 ```
 
-This checks for required objects from Phase 2 through Phase 8: chapter hardening, finance (`financial_events`, `record_finance_payment_atomic`), lifecycle policy helpers, bookings (`booking_events`, atomic HQ approve + chapter submit), and DJ workflow (`assignment_state`, `dj_assignment_respond_atomic`, `current_user_can_read_booking_row`). See `scripts/verify-migrations.mjs` for the authoritative list.
+This checks for required objects from Phase 2 through Phase 9: chapter hardening, finance (`financial_events`, `record_finance_payment_atomic`), lifecycle policy helpers, bookings (`booking_events`, atomic HQ approve + chapter submit), and DJ workflow (`assignment_state`, `dj_assignment_respond_atomic`, `current_user_can_read_booking_row`). See `scripts/verify-migrations.mjs` for the authoritative list.
 
 **Exit codes:** `0` = checks passed, `1` = a required object is missing, `2` = `DATABASE_URL` not set.
 
@@ -52,6 +60,8 @@ npm run verify:live
 
 **Exit codes:** `0` = passed, `1` = assertion failed, `2` = missing env / no booking data.
 
+**Phase 10 (`verify:live`)** — With `SUPABASE_SERVICE_ROLE_KEY`, the script also upserts `booking_internal_notes` for the live-proof booking and asserts **RLS** on that table (HQ/chapter see the row; **DJ** and **finance_admin** get **0** rows). It asserts **RPC** denials for `booking_operator_notes_patch_atomic` and `booking_replacement_assign_atomic` as **finance_admin**, and logs whether the seeded DJ has multiple chapter rows (multi-chapter portal proof is still mainly **manual**). Decline→replacement **success path** remains manual — the script only proves **forbidden** paths for finance on those RPCs.
+
 ## 4. Seed dev role scenarios
 
 Requires `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`:
@@ -70,9 +80,21 @@ Automated tests cover **domain and guard logic** (Vitest). **Full browser E2E** 
 
 **Canonical live matrix:** role-by-role and area-by-area checklist — **`docs/LIVE_RUNTIME_MATRIX.md`**. Use it for staging sign-off; run `npm run verify:live` first to catch RLS/RPC regressions quickly.
 
+**Post-login routing + cookies (Phase auth hardening)**
+
+- **Matrix (human + proof types):** **`docs/AUTH_VERIFICATION_MATRIX.md`** — post-login destinations, HQ/chapter cross-redirects (note: `hq_admin` has `dashboard.chapter.view`, so use **finance/compliance** to test “HQ without chapter shell”), `needs_*` banners on `/`, OAuth `next`, cookie merge behavior.
+- **Vitest:** `npm run test` includes `tests/authRouting.test.ts` (`mergeCookieSets`, `isSafeInternalNextPath`, `resolvePostLoginRedirectPath`, layout predicates).
+- **HTTP smoke (optional):** With **`npm run dev`** running and `APP_BASE_URL=http://localhost:3000`:
+
+```bash
+npm run verify:auth-routing
+```
+
+Exercises `POST /api/auth/sign-in`, redirect targets, cross-redirects for finance/chapter users, inactive-membership banner URL, and `GET /api/hq/chapters` with session cookies (middleware continuity). Exits `0` with **SKIP** if `APP_BASE_URL` is unset. **OAuth/magic link** end-to-end remains **manual** (browser).
+
 **Baseline session + middleware**
 
-1. Run `npm run dev`, sign in as a seeded user (e.g. `dev+chapter_head@coalition.test`).
+1. Run `npm run dev`, open `http://localhost:3000/login`, and sign in with a seeded user (e.g. `dev+chapter_head@coalition.test` — password in `scripts/seed-constants.mjs`). Password auth uses `POST /api/auth/sign-in` and sets cookies. For OAuth/magic links, add `http://localhost:3000/auth/callback` to Supabase Auth URL settings.
 2. Confirm middleware: unauthenticated visits to `/hq` and `/chapter` redirect to `/`; API calls without session return `401` JSON.
 3. As a **chapter** user, open `/chapter/operations` and confirm roster visibility matches RLS.
 4. As an **HQ** user (`dev+hq_admin@coalition.test`), call `GET /api/hq/chapters` with an authenticated session and expect `200` when `chapter.manage` is granted; as `dev+finance@coalition.test`, expect `403` (no `chapter.manage`).
@@ -284,7 +306,7 @@ Apply migration `20260416180000_bookings_commissions.sql`. This subsystem is **s
 
 Apply migration `20260416190000_dj_portal_assignment_workflow.sql`. This builds on bookings/participants; it does **not** add chat, feeds, or payout rails.
 
-**Assignment states** (on `booking_participants.assignment_state`): `pending_response`, `accepted`, `declined`, `removed`, `completed` — orthogonal to booking status.
+**Assignment states** (on `booking_participants.assignment_state`): `pending_response`, `accepted`, `declined`, `superseded` (Phase 9), `removed`, `completed` — orthogonal to booking status.
 
 **Permissions**
 
@@ -319,7 +341,92 @@ Apply migration `20260416190000_dj_portal_assignment_workflow.sql`. This builds 
 
 - Messaging, social feed, community features
 - Bank / Stripe payout execution
-- Separate “internal booking notes” column (HQ vs DJ) — same `notes` field today
+- Separate “internal booking notes” vs DJ-visible — **Phase 9** (`booking_internal_notes` + `bookings.notes`)
+
+## 11b. Phase 9 — DJ execution: reassignment + notes boundaries
+
+Apply migrations `20260417120000_phase9_dj_execution_reassignment_notes.sql` and `20260417120100_phase9_execution_rpc_grants.sql`.
+
+**Model**
+
+- **Decline → replacement:** `assignment_state = declined` remains until an operator runs replacement; the prior row becomes `superseded`, a new `booking_participants` row is inserted (talent → `pending_response`). Events: `assignment_superseded`, `assignment_replacement_assigned`.
+- **Notes:** `bookings.notes` is **DJ-visible** copy. **Internal** operator copy lives in `booking_internal_notes` (RLS: operators only — not selectable by DJ role paths used for portal reads).
+- **Multi-chapter DJs:** `resolveDjPortalChapterId` — if more than one active DJ membership, require `?chapterId=` (see `/chapter/dj` picker).
+
+**Permissions**
+
+- Operators: `bookings.reassign`, `bookings.notes.internal.view`, `bookings.notes.internal.manage`, `bookings.notes.dj_visible.manage` (HQ + chapter head/manager; **not** `finance_admin`).
+- DJs: `dj.portal.multi_chapter.select` (explicit chapter context for multi-chapter users).
+
+**API**
+
+- `GET /api/chapter/bookings/replacement-queue?chapterId=` (HQ mirror: `/api/hq/bookings/replacement-queue?chapterId=`)
+- `POST /api/chapter/bookings/:bookingId/replacement` body `{ declinedParticipantId, membershipId, participantRole }`
+- `PATCH /api/chapter/bookings/:bookingId/operator-notes` body `{ notesDjVisible?, notesInternal? }` (at least one field)
+
+**Manual validation**
+
+1. Decline as DJ → chapter operator sees row on `/chapter/bookings/replacement-queue?chapterId=…` and on booking detail.
+2. Replace via POST or booking detail form → old participant `superseded`, new `pending_response`, events in `booking_events`.
+3. Confirm DJ cannot read `booking_internal_notes` (RLS); DJ detail shows only `bookings.notes` as “DJ-visible notes”.
+4. Multi-chapter DJ: open `/chapter/dj` without `chapterId` → chapter picker; with `?chapterId=` → deterministic workspace.
+5. `finance_admin` cannot call replacement-queue or replacement APIs (403).
+
+## 11c. Phase 10 — live proof + operator UX (current)
+
+- **Tooling:** `scripts/verify-live-session.mjs` extended (internal notes fixture + RLS counts + finance RPC denials + DJ multi-chapter info). No second verification system — same `npm run verify:live` entrypoint.
+- **UX:** Chapter booking detail uses **separate** DJ-visible vs internal note save actions (`lib/domain/operatorBookingUi.ts`) so sessions never PATCH both fields when only one permission applies.
+- **Truth:** See **`docs/LIVE_RUNTIME_MATRIX.md`** Phase 10 table for **auto vs manual** proof; script success ≠ browser/session proof for every flow.
+
+## 11e. Phase 12 — product-expression / frontend–backend gap closure (workflow surfaces)
+
+This phase **does not change core booking/finance domain rules**. It makes existing server workflows **visible and operable** in the UI.
+
+**What improved**
+
+- **HQ booking detail** (`/hq/bookings/[id]`) now matches chapter-level workflow expression: participants & assignment states, notes boundaries (DJ-visible + internal when permitted), operator note patches via **`/api/hq/bookings`**, declined-assignment replacement via the same API path, commission snapshot, audit events — with honest copy about approve/commission still on JSON actions.
+- **HQ declined queue** (`/hq/bookings/replacement-queue`) — chapter picker when `?chapterId=` is omitted; queue rows link to **HQ booking detail**.
+- **HQ bookings list** — chapter **name** (PostgREST embed `chapters(name)`), client line under event, **status mix** rollup from real list rows, removed raw “API reference” block from the default queue view.
+- **Chapter bookings list** — status mix rollup, client line, clearer copy.
+- **HQ / chapter home dashboards** — **status mix** strip (real `byStatus` from `summarize*BookingsSurface`).
+- **DJ workspace** — attention callout for pending responses, badges for assignment/booking/payout state; **payout visibility** as a scannable table.
+- **Shared helpers** — `lib/server/bookingSurfaceHelpers.ts` (`rollupBookingStatuses`, `chapterNameFromBookingRow`); `listChaptersForHqBookingNavigation()` for HQ cross-chapter navigation; `BookingStatusRollup` component.
+
+**Operational verification (real data, not “looking full”)**
+
+- Apply migrations and run `npm run seed:dev` if you need deterministic dev users — then create bookings and finance rows through the app or APIs so **submitted / under_review** and obligations exist; dashboards and badges reflect **actual** counts from `lib/server/*` loaders, not placeholders.
+- Role smoke: **`dev+hq_admin@coalition.test`** (HQ bookings + replacement when `bookings.reassign`), **`dev+chapter_head@coalition.test`** (chapter surfaces), **`dev+dj@coalition.test`** (DJ portal after assignment exists).
+
+**Tests:** `tests/bookingSurfaceHelpers.test.ts` protects rollup/embed helpers.
+
+## 17. No-mock / product-honesty runtime (maintenance sprint)
+
+**Goal:** Runtime `app/*` pages must not masquerade as full product via API cheat-sheets, hardcoded seed-only IDs, or doc-style endpoint lists. Empty states and “read-only” surfaces must be explicit.
+
+**Implemented patterns**
+
+- **HQ chapter create:** Network choice comes from `listNetworksForChapterCreate()` (RLS on `networks`) — no hardcoded dev network UUID in UI.
+- **HQ finance obligations table:** Chapter **name** via PostgREST embed (`chapter:chapters(name)`), not only raw UUIDs.
+- **Lifecycle policy UI:** Read-only queue + audit; subtitle states that evaluate/apply/override are not embedded in the page (server routes remain the enforcement path).
+- **People / roster / finance / booking footers:** Copy describes behavior and permissions without listing routes as primary UX.
+
+**Still manual / not CI-proven:** Full browser matrix — see §16 and `docs/LIVE_RUNTIME_MATRIX.md`.
+
+Staging reviewers: prioritize **HQ booking detail**, **HQ bookings**, **chapter booking detail**, **DJ home**, and **replacement queues** when validating this phase.
+
+## 11d. Phase 11 — operator product surface (HQ / chapter / DJ)
+
+Phase 11 is **UX and navigation only**: no new business rules, no new RPCs, no permission widening.
+
+- **Layouts:** `app/hq/layout.tsx` and `app/chapter/layout.tsx` wrap authenticated HQ and chapter trees with role-filtered section navigation (`lib/product/navigation.ts`). HQ uses `HqChrome`; chapter uses client `ChapterChrome` (DJ sub-bar when URL is under `/chapter/dj/*`). Sign-out uses `POST /api/auth/sign-out` via `components/product/SignOutButton.tsx`.
+- **Dashboards:** `/hq` and `/chapter` show **real** booking snapshot metrics from `lib/server/operatorSurfaceSummaries.ts` (same list APIs as elsewhere). If the user cannot load bookings, the UI states that honestly instead of showing zeros.
+- **Nav badges:** Attention counts (submitted / under review) and replacement-queue depth are shown **only** when the underlying summary call succeeds; forbidden paths omit badges rather than guessing.
+- **Queues:** `/hq/bookings` and `/chapter/bookings` use scan-friendly tables and callouts for items needing attention.
+- **Booking detail (chapter):** `app/chapter/bookings/[bookingId]/page.tsx` groups **participants**, **notes boundaries**, **replacement**, **commission**, and **events** with permission-honest copy (`WorkflowBadge` is presentation-only).
+- **Design tokens:** Extended `app/globals.css` (product shell, side nav, tab bar for DJ, metric cards, honest empty blocks). No Tailwind added.
+- **Removed:** `components/layout/DashboardShell.tsx` (replaced by layout + chrome). **Tests:** `tests/navActive.test.ts` for `lib/product/navActive.ts` (active link matching).
+
+Staging reviewers should walk **`docs/LIVE_RUNTIME_MATRIX.md`** role rows after pulling Phase 11; automated `verify:live` expectations are unchanged.
 
 ## 12. NPM scripts reference
 
@@ -331,6 +438,7 @@ Apply migration `20260416190000_dj_portal_assignment_workflow.sql`. This builds 
 | `npm run build` | Production build |
 | `npm run verify:migrations` | DB structural verification (objects exist) |
 | `npm run verify:live` | **Live** JWT + RLS + RPC smoke (real Supabase; see §3b) |
+| `npm run verify:auth-routing` | **Optional** HTTP smoke: post-login redirects + cookies + middleware (`APP_BASE_URL` + dev server) |
 | `npm run seed:dev` | Dev users + chapters + memberships |
 
 ## 13. Assumptions (explicit)

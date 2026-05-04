@@ -22,7 +22,11 @@ export const bookingCreateSchema = z.object({
   grossAmountMinor: z.number().int().positive(),
   currency: currency.default("USD"),
   commissionBasis: z.enum([COMMISSION_BASIS.GROSS]).default(COMMISSION_BASIS.GROSS),
-  notes: z.string().max(8000).optional().nullable()
+  notes: z.string().max(8000).optional().nullable(),
+  /** Operator-only; never shown to DJs (stored in `booking_internal_notes`). */
+  notesInternal: z.string().max(8000).optional().nullable(),
+  /** Chapter attests required per-event fee was paid before organizing (else org retention applies on approval). */
+  chapterPerEventFeePrepaid: z.boolean().optional()
 });
 
 export const bookingDraftUpdateSchema = z.object({
@@ -36,6 +40,8 @@ export const bookingDraftUpdateSchema = z.object({
   grossAmountMinor: z.number().int().positive().optional(),
   currency: currency.optional(),
   notes: z.string().max(8000).optional().nullable(),
+  notesInternal: z.string().max(8000).optional().nullable(),
+  chapterPerEventFeePrepaid: z.boolean().optional(),
   expectedVersion: z.number().int().positive()
 });
 

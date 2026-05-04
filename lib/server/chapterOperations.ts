@@ -13,7 +13,9 @@ import {
 } from "@/lib/domain/chapterLifecycle";
 import type { Role } from "@/lib/domain/roles";
 import { ROLE } from "@/lib/domain/roles";
+import { applyChapterRosterPiiPolicy, canViewChapterRosterPii } from "@/lib/domain/rosterVisibility";
 import { CHAPTER_STATUS, type ChapterStatus } from "@/lib/domain/status";
+import { enrichRosterWithSignInEmail } from "@/lib/server/authUserLookup";
 import { ChapterOperationError } from "@/lib/server/chapterErrors";
 import { updateMembershipRole } from "@/lib/server/membershipOperations";
 import {
@@ -51,6 +53,23 @@ function requireContext(): Promise<UserContext> {
     }
     return context;
   });
+}
+
+/**
+ * Networks the caller may attach new chapters to (RLS on `networks` + `chapter.create`).
+ * Used by HQ create UI — no hardcoded seed UUIDs in product code.
+ */
+export async function listNetworksForChapterCreate(): Promise<{ id: string; name: string }[]> {
+  const context = await requireContext();
+  if (!findPermissionMembership(context, "chapter.create")) {
+    throw new ChapterOperationError("Forbidden", 403, "forbidden");
+  }
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase.from("networks").select("id, name").order("name", { ascending: true });
+  if (error) {
+    throw new ChapterOperationError(`Failed to list networks: ${error.message}`, 500, "networks_list_failed");
+  }
+  return (data ?? []).map((row) => ({ id: row.id as string, name: row.name as string }));
 }
 
 export async function listChaptersForHq() {
@@ -101,11 +120,13 @@ export async function createChapter(input: ChapterCreateInput) {
     .single();
 
   if (error) {
-    throw new ChapterOperationError(
-      `Failed to create chapter: ${error.message}`,
-      400,
-      "create_failed"
-    );
+    const code = "code" in error ? String((error as { code?: string }).code ?? "") : "";
+    let message = `Failed to create chapter: ${error.message}`;
+    if (code === "23505") {
+      message =
+        "A chapter with this slug already exists, or this network already has a chapter with that name. Use a different slug or chapter name.";
+    }
+    throw new ChapterOperationError(message, 400, "create_failed");
   }
 
   return data;
@@ -311,10 +332,16 @@ export async function getLocalChapterOperationsView() {
     );
   }
 
+  const canViewRosterPii = canViewChapterRosterPii(context, membership);
+  const raw = roster ?? [];
+  const enriched = canViewRosterPii ? await enrichRosterWithSignInEmail(raw) : raw;
+  const rosterRows = applyChapterRosterPiiPolicy(enriched, canViewRosterPii);
+
   return {
     actorMembership: membership,
     chapter,
-    roster: roster ?? [],
+    roster: rosterRows,
+    canViewRosterPii,
     semantics: getChapterOperationalSemantics(chapter.status as ChapterStatus)
   };
 }

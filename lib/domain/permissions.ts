@@ -38,9 +38,20 @@ export type Permission =
   | "bookings.payout.manage"
   | "bookings.audit.view"
   | "bookings.assignment.manage"
+  | "bookings.reassign"
+  | "bookings.notes.internal.view"
+  | "bookings.notes.internal.manage"
+  | "bookings.notes.dj_visible.manage"
   | "dj.portal.view"
   | "dj.assignment.respond"
-  | "dj.payout.view";
+  | "dj.payout.view"
+  | "dj.portal.multi_chapter.select"
+  | "bar.stripe.connect"
+  | "bar.menu.manage"
+  | "bar.orders.fulfill"
+  | "bar.hq.view"
+  | "bitb.chapter.manage"
+  | "bitb.hq.view";
 
 const rolePermissions: Record<Role, ReadonlySet<Permission>> = {
   [ROLE.SUPER_ADMIN]: new Set([
@@ -80,7 +91,13 @@ const rolePermissions: Record<Role, ReadonlySet<Permission>> = {
     "bookings.commission.manage",
     "bookings.payout.manage",
     "bookings.audit.view",
-    "bookings.assignment.manage"
+    "bookings.assignment.manage",
+    "bookings.reassign",
+    "bookings.notes.internal.view",
+    "bookings.notes.internal.manage",
+    "bookings.notes.dj_visible.manage",
+    "bar.hq.view",
+    "bitb.hq.view"
   ]),
   [ROLE.HQ_ADMIN]: new Set([
     "dashboard.hq.view",
@@ -118,7 +135,13 @@ const rolePermissions: Record<Role, ReadonlySet<Permission>> = {
     "bookings.commission.manage",
     "bookings.payout.manage",
     "bookings.audit.view",
-    "bookings.assignment.manage"
+    "bookings.assignment.manage",
+    "bookings.reassign",
+    "bookings.notes.internal.view",
+    "bookings.notes.internal.manage",
+    "bookings.notes.dj_visible.manage",
+    "bar.hq.view",
+    "bitb.hq.view"
   ]),
   [ROLE.FINANCE_ADMIN]: new Set([
     "dashboard.hq.view",
@@ -158,7 +181,15 @@ const rolePermissions: Record<Role, ReadonlySet<Permission>> = {
     "bookings.submit",
     "bookings.assign",
     "bookings.audit.view",
-    "bookings.assignment.manage"
+    "bookings.assignment.manage",
+    "bookings.reassign",
+    "bookings.notes.internal.view",
+    "bookings.notes.internal.manage",
+    "bookings.notes.dj_visible.manage",
+    "bar.stripe.connect",
+    "bar.menu.manage",
+    "bar.orders.fulfill",
+    "bitb.chapter.manage"
   ]),
   [ROLE.CHAPTER_MANAGER]: new Set([
     "dashboard.chapter.view",
@@ -175,19 +206,20 @@ const rolePermissions: Record<Role, ReadonlySet<Permission>> = {
     "bookings.submit",
     "bookings.assign",
     "bookings.audit.view",
-    "bookings.assignment.manage"
+    "bookings.assignment.manage",
+    "bookings.reassign",
+    "bookings.notes.internal.view",
+    "bookings.notes.internal.manage",
+    "bookings.notes.dj_visible.manage",
+    "bar.menu.manage",
+    "bar.orders.fulfill",
+    "bitb.chapter.manage"
   ]),
   [ROLE.DJ]: new Set([
     "dashboard.chapter.view",
-    "chapter.roster.view",
-    "finance.chapter.view",
-    "finance.standing.view",
-    "finance.history.view",
-    "bookings.chapter.view",
-    "bookings.audit.view",
     "dj.portal.view",
     "dj.assignment.respond",
-    "dj.payout.view"
+    "dj.portal.multi_chapter.select"
   ]),
   [ROLE.STAFF]: new Set([
     "dashboard.chapter.view",

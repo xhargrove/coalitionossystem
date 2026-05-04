@@ -27,112 +27,89 @@ export default async function HqFinancePage() {
   }
 
   return (
-    <main style={{ padding: "2rem", maxWidth: 1200 }}>
-      <h1>HQ Finance</h1>
-      <p>
-        Read models are backed by fee obligations, payments, and an append-only financial event log.
-        Mutations use <code>/api/hq/finance/*</code> (HQ-only, permission-gated).
-        Lifecycle governance is handled separately in <a href="/hq/lifecycle-policy">HQ Lifecycle Policy</a>.
-      </p>
-      <section style={{ marginTop: "1.5rem" }}>
-        <h2>Standing & Restriction Readiness</h2>
-        {snapshots.length === 0 ? (
-          <p>No chapter finance snapshots available yet.</p>
-        ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>
-                <th style={{ padding: "0.5rem" }}>Chapter</th>
-                <th style={{ padding: "0.5rem" }}>Standing</th>
-                <th style={{ padding: "0.5rem" }}>Overdue Net</th>
-                <th style={{ padding: "0.5rem" }}>Recommendation</th>
-                <th style={{ padding: "0.5rem" }}>Reason Codes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {snapshots.map((s) => (
-                <tr key={s.chapter.id} style={{ borderBottom: "1px solid #eee" }}>
-                  <td style={{ padding: "0.5rem" }}>{s.chapter.name}</td>
-                  <td style={{ padding: "0.5rem" }}>{s.standing}</td>
-                  <td style={{ padding: "0.5rem" }}>
-                    {(s.metrics.overdueNetUnpaidMinor as number) / 100}
-                  </td>
-                  <td style={{ padding: "0.5rem" }}>
-                    {s.restrictionReadiness.recommendedAction}
-                  </td>
-                  <td style={{ padding: "0.5rem" }}>
-                    {(s.restrictionReadiness.reasonCodes as string[]).join(", ") || "none"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-      <section style={{ marginTop: "1.5rem" }}>
-        <h2>Obligations</h2>
-        {obligations.length === 0 ? (
-          <p>No fee obligations recorded yet.</p>
-        ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid #ccc" }}>
-                <th style={{ padding: "0.5rem" }}>Chapter ID</th>
-                <th style={{ padding: "0.5rem" }}>Period</th>
-                <th style={{ padding: "0.5rem" }}>Due</th>
-                <th style={{ padding: "0.5rem" }}>Amount</th>
-                <th style={{ padding: "0.5rem" }}>Paid</th>
-                <th style={{ padding: "0.5rem" }}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {obligations.map((row) => {
-                return (
-                  <tr key={row.id as string} style={{ borderBottom: "1px solid #eee" }}>
-                    <td style={{ padding: "0.5rem" }}>
-                      <code>{row.chapter_id as string}</code>
-                    </td>
-                    <td style={{ padding: "0.5rem" }}>
-                      {String(row.billing_period_start)} → {String(row.billing_period_end)}
-                    </td>
-                    <td style={{ padding: "0.5rem" }}>{String(row.due_at)}</td>
-                    <td style={{ padding: "0.5rem" }}>
-                      {(row.amount_minor as number) / 100} {row.currency as string}
-                    </td>
-                    <td style={{ padding: "0.5rem" }}>
-                      {(row.paid_minor as number) / 100} {row.currency as string}
-                    </td>
-                    <td style={{ padding: "0.5rem" }}>{row.status as string}</td>
+    <main className="cos-main cos-main--xl">
+        <h1 className="cos-page-title">HQ Finance</h1>
+        <p className="cos-page-subtitle">
+          Fee obligations, standing snapshots, and financial events from your Supabase project (RLS + server checks).
+          Recording payments and creating obligations use the same permission gates as the JSON routes — this screen is
+          read-focused. Lifecycle governance is separate:{" "}
+          <a href="/hq/lifecycle-policy">HQ Lifecycle Policy</a>.
+        </p>
+        <section className="cos-panel">
+          <h2>Standing & Restriction Readiness</h2>
+          {snapshots.length === 0 ? (
+            <p>No chapter finance snapshots available yet.</p>
+          ) : (
+            <div className="cos-table-wrap">
+              <table className="cos-table">
+                <thead>
+                  <tr>
+                    <th>Chapter</th>
+                    <th>Standing</th>
+                    <th>Overdue Net</th>
+                    <th>Recommendation</th>
+                    <th>Reason Codes</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </section>
-      <section style={{ marginTop: "1.5rem" }}>
-        <h2>API</h2>
-        <ul>
-          <li>
-            <code>GET /api/hq/finance/obligations</code>
-          </li>
-          <li>
-            <code>POST /api/hq/finance/obligations</code>
-          </li>
-          <li>
-            <code>POST /api/hq/finance/payments</code>
-          </li>
-          <li>
-            <code>GET /api/hq/finance/chapters/:chapterId/snapshot</code>
-          </li>
-          <li>
-            <code>GET /api/hq/finance/snapshots</code>
-          </li>
-          <li>
-            <code>GET /api/hq/finance/events</code>
-          </li>
-        </ul>
-      </section>
-    </main>
+                </thead>
+                <tbody>
+                  {snapshots.map((s) => (
+                    <tr key={s.chapter.id}>
+                      <td>{s.chapter.name}</td>
+                      <td>{s.standing}</td>
+                      <td>{(s.metrics.overdueNetUnpaidMinor as number) / 100}</td>
+                      <td>{s.restrictionReadiness.recommendedAction}</td>
+                      <td>{(s.restrictionReadiness.reasonCodes as string[]).join(", ") || "none"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <section className="cos-panel">
+          <h2>Obligations</h2>
+          {obligations.length === 0 ? (
+            <p>No fee obligations recorded yet.</p>
+          ) : (
+            <div className="cos-table-wrap">
+              <table className="cos-table">
+                <thead>
+                  <tr>
+                    <th>Chapter</th>
+                    <th>Period</th>
+                    <th>Due</th>
+                    <th>Amount</th>
+                    <th>Paid</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {obligations.map((row) => {
+                    const rawCh = row.chapter as { name?: string } | { name?: string }[] | null | undefined;
+                    const ch = Array.isArray(rawCh) ? rawCh[0] : rawCh;
+                    const chapterLabel = ch?.name ?? (row.chapter_id as string);
+                    return (
+                    <tr key={row.id as string}>
+                      <td>{chapterLabel}</td>
+                      <td>
+                        {String(row.billing_period_start)} → {String(row.billing_period_end)}
+                      </td>
+                      <td>{String(row.due_at)}</td>
+                      <td>
+                        {(row.amount_minor as number) / 100} {row.currency as string}
+                      </td>
+                      <td>
+                        {(row.paid_minor as number) / 100} {row.currency as string}
+                      </td>
+                      <td>{row.status as string}</td>
+                    </tr>
+                  );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </main>
   );
 }

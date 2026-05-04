@@ -40,9 +40,15 @@ describe("HQ vs chapter permissions", () => {
     expect(hasPermission(ROLE.FINANCE_ADMIN, "dj.assignment.respond")).toBe(false);
   });
 
-  it("DJ role has portal and payout visibility but not HQ bookings", () => {
+  it("finance admin cannot reassign bookings or manage operator notes (Phase 9)", () => {
+    expect(hasPermission(ROLE.FINANCE_ADMIN, "bookings.reassign")).toBe(false);
+    expect(hasPermission(ROLE.FINANCE_ADMIN, "bookings.notes.internal.manage")).toBe(false);
+  });
+
+  it("DJ role has portal and assignment respond but not HQ bookings or payout visibility", () => {
     expect(hasPermission(ROLE.DJ, "dj.portal.view")).toBe(true);
-    expect(hasPermission(ROLE.DJ, "dj.payout.view")).toBe(true);
+    expect(hasPermission(ROLE.DJ, "dj.assignment.respond")).toBe(true);
+    expect(hasPermission(ROLE.DJ, "dj.payout.view")).toBe(false);
     expect(hasPermission(ROLE.DJ, "bookings.hq.view")).toBe(false);
     expect(hasPermission(ROLE.DJ, "bookings.create")).toBe(false);
   });
@@ -50,5 +56,22 @@ describe("HQ vs chapter permissions", () => {
   it("hq admin has bookings HQ and assignment manage", () => {
     expect(hasPermission(ROLE.HQ_ADMIN, "bookings.hq.view")).toBe(true);
     expect(hasPermission(ROLE.HQ_ADMIN, "bookings.assignment.manage")).toBe(true);
+  });
+
+  it("chapter head can manage bar stripe connect and menu", () => {
+    expect(hasPermission(ROLE.CHAPTER_HEAD, "bar.stripe.connect")).toBe(true);
+    expect(hasPermission(ROLE.CHAPTER_HEAD, "bar.menu.manage")).toBe(true);
+    expect(hasPermission(ROLE.CHAPTER_HEAD, "bar.orders.fulfill")).toBe(true);
+    expect(hasPermission(ROLE.CHAPTER_HEAD, "bar.hq.view")).toBe(false);
+  });
+
+  it("chapter manager can fulfill bar orders but not connect stripe", () => {
+    expect(hasPermission(ROLE.CHAPTER_MANAGER, "bar.stripe.connect")).toBe(false);
+    expect(hasPermission(ROLE.CHAPTER_MANAGER, "bar.menu.manage")).toBe(true);
+    expect(hasPermission(ROLE.CHAPTER_MANAGER, "bar.orders.fulfill")).toBe(true);
+  });
+
+  it("hq admin can view bar hq snapshot", () => {
+    expect(hasPermission(ROLE.HQ_ADMIN, "bar.hq.view")).toBe(true);
   });
 });

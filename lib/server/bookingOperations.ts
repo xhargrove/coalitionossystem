@@ -8,7 +8,7 @@ import {
   type UserContext
 } from "@/lib/auth/context";
 import { hasPermission } from "@/lib/domain/permissions";
-import { assertCommissionLinesMatchGross } from "@/lib/domain/bookingCommission";
+import { assertCommissionLinesMeetPerEventFeeRetention } from "@/lib/domain/bookingCommission";
 import {
   BOOKING_PAYOUT_STATUS,
   BOOKING_STATUS,
@@ -143,13 +143,31 @@ export async function createBooking(raw: unknown) {
       gross_amount_minor: parsed.grossAmountMinor,
       currency: parsed.currency,
       commission_basis: parsed.commissionBasis,
-      notes: parsed.notes ?? null
+      notes: parsed.notes ?? null,
+      chapter_per_event_fee_prepaid: parsed.chapterPerEventFeePrepaid ?? false
     })
     .select("*")
     .single();
 
   if (error || !data) {
     throw new ChapterOperationError(error?.message ?? "Create failed", 400, "create_failed");
+  }
+
+  if (parsed.notesInternal != null && parsed.notesInternal !== "") {
+    const canInternal =
+      (!!hq && hasPermission(hq.role, "bookings.notes.internal.manage")) ||
+      (!!editor && hasPermission(editor.role, "bookings.notes.internal.manage"));
+    if (!canInternal) {
+      throw new ChapterOperationError("Forbidden", 403, "forbidden");
+    }
+    const { error: nErr } = await supabase.from("booking_internal_notes").insert({
+      booking_id: data.id as string,
+      body: parsed.notesInternal,
+      updated_by_user_id: context.userId
+    });
+    if (nErr) {
+      throw new ChapterOperationError(nErr.message, 400, "internal_notes_failed");
+    }
   }
 
   return data;
@@ -196,6 +214,9 @@ export async function updateBookingDraft(bookingId: string, raw: unknown) {
   if (parsed.grossAmountMinor !== undefined) patch.gross_amount_minor = parsed.grossAmountMinor;
   if (parsed.currency !== undefined) patch.currency = parsed.currency;
   if (parsed.notes !== undefined) patch.notes = parsed.notes;
+  if (parsed.chapterPerEventFeePrepaid !== undefined) {
+    patch.chapter_per_event_fee_prepaid = parsed.chapterPerEventFeePrepaid;
+  }
 
   const { data, error } = await supabase
     .from("bookings")
@@ -210,6 +231,27 @@ export async function updateBookingDraft(bookingId: string, raw: unknown) {
   }
   if (!data) {
     throw new ChapterOperationError("Version mismatch — reload and retry", 409, "version_mismatch");
+  }
+
+  if (parsed.notesInternal !== undefined) {
+    const canInternal =
+      (!!hq && hasPermission(hq.role, "bookings.notes.internal.manage")) ||
+      (!!editor && hasPermission(editor.role, "bookings.notes.internal.manage"));
+    if (!canInternal) {
+      throw new ChapterOperationError("Forbidden", 403, "forbidden");
+    }
+    const { error: nErr } = await supabase.from("booking_internal_notes").upsert(
+      {
+        booking_id: bookingId,
+        body: parsed.notesInternal,
+        updated_at: new Date().toISOString(),
+        updated_by_user_id: context.userId
+      },
+      { onConflict: "booking_id" }
+    );
+    if (nErr) {
+      throw new ChapterOperationError(nErr.message, 400, "internal_notes_failed");
+    }
   }
 
   const shouldAudit =
@@ -335,8 +377,10 @@ export async function hqApproveBooking(bookingId: string, raw: unknown) {
   }
 
   const gross = Number(row.gross_amount_minor);
-  assertCommissionLinesMatchGross({
+  const chapterPerEventFeePrepaid = Boolean(row.chapter_per_event_fee_prepaid);
+  assertCommissionLinesMeetPerEventFeeRetention({
     grossAmountMinor: gross,
+    chapterPerEventFeePrepaid,
     lines: parsed.commissionLines.map((l) => ({
       lineType: l.lineType,
       membershipId: l.membershipId,
@@ -636,12 +680,29 @@ export async function getBookingDetail(bookingId: string) {
     .eq("id", chapterId)
     .maybeSingle();
 
+  const hq = findHqBookingsView(context);
+  const editor = findChapterBookingEditor(context, chapterId);
+  const canViewInternal =
+    (!!hq && hasPermission(hq.role, "bookings.notes.internal.view")) ||
+    (!!editor && hasPermission(editor.role, "bookings.notes.internal.view"));
+
+  let notesInternal: string | null | undefined;
+  if (canViewInternal) {
+    const { data: ni } = await supabase
+      .from("booking_internal_notes")
+      .select("body")
+      .eq("booking_id", bookingId)
+      .maybeSingle();
+    notesInternal = (ni?.body as string | null) ?? null;
+  }
+
   return {
     booking: row,
     chapter,
     participants: participants ?? [],
     commissionLines: lines ?? [],
-    events: events ?? []
+    events: events ?? [],
+    notesInternal
   };
 }
 
@@ -666,11 +727,32 @@ export async function listBookingsForHq() {
   const supabase = getSupabaseServerClient();
   const { data, error } = await supabase
     .from("bookings")
-    .select("id, chapter_id, status, payout_status, event_title, client_name, gross_amount_minor, currency, created_at, event_starts_at")
+    .select(
+      "id, chapter_id, status, payout_status, event_title, client_name, gross_amount_minor, currency, created_at, event_starts_at, chapters(name)"
+    )
     .order("created_at", { ascending: false })
     .limit(500);
   if (error) {
     throw new ChapterOperationError(error.message, 500, "list_failed");
+  }
+  return data ?? [];
+}
+
+/**
+ * Chapters visible to HQ booking readers — for replacement-queue navigation and cross-chapter UX.
+ */
+export async function listChaptersForHqBookingNavigation() {
+  const context = await requireContext();
+  if (!findHqBookingsView(context)) {
+    throw new ChapterOperationError("Forbidden", 403, "forbidden");
+  }
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("chapters")
+    .select("id, name, status")
+    .order("name", { ascending: true });
+  if (error) {
+    throw new ChapterOperationError(error.message, 500, "chapters_failed");
   }
   return data ?? [];
 }

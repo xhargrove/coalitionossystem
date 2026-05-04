@@ -5,6 +5,19 @@
  * Safe to re-run: upserts by deterministic IDs / conflict keys.
  *
  * Usage: node --env-file=.env scripts/seed-dev-scenarios.mjs
+ *
+ * **“Real” display names (optional, same fixed UUIDs):** set in `.env` before running:
+ *   SEED_NETWORK_NAME            — default "Coalition Dev Network"
+ *   SEED_HQ_CHAPTER_NAME         — default "HQ Anchor"
+ *   SEED_HQ_CHAPTER_SLUG         — default "hq-anchor-dev"
+ *   SEED_ACTIVE_CHAPTER_NAME     — default "Chapter Active" (main demo chapter)
+ *   SEED_ACTIVE_CHAPTER_SLUG     — default "chapter-active-dev"
+ *   SEED_ACTIVE_CHAPTER_CITY     — default "Austin"
+ *   SEED_ACTIVE_CHAPTER_REGION   — default "TX"
+ *   SEED_ACTIVE_CHAPTER_PROFILE  — short profile_summary for the active chapter
+ *
+ * For **production or staging with real people**, prefer creating data in-app (HQ → Chapters, invites,
+ * bookings) so RLS, audit, and email flows stay correct. Use this script for dev/staging fixtures only.
  */
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -40,8 +53,19 @@ async function ensureAuthUser(email) {
   if (listError) {
     throw listError;
   }
-  const existing = page.users.find((u) => u.email === email);
+  const want = email.trim().toLowerCase();
+  const existing = page.users.find((u) => (u.email ?? "").toLowerCase() === want);
   if (existing) {
+    // Re-seed must reset password + confirmation or "Invalid login credentials" persists
+    // (e.g. user created earlier without confirmation, or password changed in Supabase UI).
+    const { error: updateError } = await supabase.auth.admin.updateUserById(existing.id, {
+      password: DEV_PASSWORD,
+      email_confirm: true
+    });
+    if (updateError) {
+      throw updateError;
+    }
+    console.log(`Reset password + email confirmation for existing user ${email}`);
     return existing.id;
   }
   const { data, error } = await supabase.auth.admin.createUser({
@@ -55,13 +79,26 @@ async function ensureAuthUser(email) {
   return data.user.id;
 }
 
-async function upsertMembership({ userId, chapterId, role, status }) {
+/** Readable roster label from dev+scenario_tag@… → "Scenario Tag" */
+function devDisplayNameFromEmail(email) {
+  const localPart = email.split("@")[0] ?? "";
+  const tag = localPart.includes("+") ? localPart.split("+")[1] : localPart;
+  return tag
+    .split("_")
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+}
+
+async function upsertMembership({ userId, chapterId, role, status, contactEmail, displayName }) {
   const { error } = await supabase.from("memberships").upsert(
     {
       user_id: userId,
       chapter_id: chapterId,
       role,
-      status
+      status,
+      contact_email: contactEmail ?? null,
+      display_name: displayName ?? null
     },
     { onConflict: "user_id,chapter_id,role" }
   );
@@ -70,8 +107,18 @@ async function upsertMembership({ userId, chapterId, role, status }) {
   }
 }
 
+const seedNetworkName = process.env.SEED_NETWORK_NAME?.trim() || "Coalition Dev Network";
+const seedHqName = process.env.SEED_HQ_CHAPTER_NAME?.trim() || "HQ Anchor";
+const seedHqSlug = process.env.SEED_HQ_CHAPTER_SLUG?.trim() || "hq-anchor-dev";
+const seedActiveName = process.env.SEED_ACTIVE_CHAPTER_NAME?.trim() || "Chapter Active";
+const seedActiveSlug = process.env.SEED_ACTIVE_CHAPTER_SLUG?.trim() || "chapter-active-dev";
+const seedActiveCity = process.env.SEED_ACTIVE_CHAPTER_CITY?.trim() || "Austin";
+const seedActiveRegion = process.env.SEED_ACTIVE_CHAPTER_REGION?.trim() || "TX";
+const seedActiveProfile =
+  process.env.SEED_ACTIVE_CHAPTER_PROFILE?.trim() || "Dev seed chapter";
+
 const { error: netError } = await supabase.from("networks").upsert(
-  { id: DEV_NETWORK_ID, name: "Coalition Dev Network" },
+  { id: DEV_NETWORK_ID, name: seedNetworkName },
   { onConflict: "id" }
 );
 if (netError) {
@@ -81,19 +128,19 @@ if (netError) {
 const chapters = [
   {
     id: DEV_CHAPTER_HQ_ID,
-    name: "HQ Anchor",
-    slug: "hq-anchor-dev",
+    name: seedHqName,
+    slug: seedHqSlug,
     status: "active",
     city: "Remote",
     region: "HQ"
   },
   {
     id: DEV_CHAPTER_ACTIVE_ID,
-    name: "Chapter Active",
-    slug: "chapter-active-dev",
+    name: seedActiveName,
+    slug: seedActiveSlug,
     status: "active",
-    city: "Austin",
-    region: "TX"
+    city: seedActiveCity,
+    region: seedActiveRegion
   },
   {
     id: DEV_CHAPTER_RESTRICTED_ID,
@@ -130,7 +177,7 @@ const { error: chError } = await supabase.from("chapters").upsert(
     status: c.status,
     city: c.city,
     region: c.region,
-    profile_summary: "Dev seed chapter",
+    profile_summary: c.id === DEV_CHAPTER_ACTIVE_ID ? seedActiveProfile : "Dev seed chapter",
     notes: "Non-production seed data",
     admin_flags: { dev_seed: true }
   })),
@@ -221,7 +268,9 @@ for (const row of scenarios) {
     userId,
     chapterId: row.chapter,
     role: row.role,
-    status: row.status ?? "active"
+    status: row.status ?? "active",
+    contactEmail: row.email,
+    displayName: devDisplayNameFromEmail(row.email)
   });
   console.log(`Seeded ${row.email} -> ${row.role} @ ${row.chapter}`);
 }

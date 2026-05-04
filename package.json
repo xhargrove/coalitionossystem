@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:clean": "rm -rf .next && next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
@@ -11,14 +12,17 @@
     "test": "vitest run",
     "verify:migrations": "node --env-file=.env scripts/verify-migrations.mjs",
     "verify:live": "node --env-file=.env scripts/verify-live-session.mjs",
+    "verify:auth-routing": "node --env-file=.env scripts/verify-auth-routing.mjs",
     "seed:dev": "node --env-file=.env scripts/seed-dev-scenarios.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.103.2",
     "next": "^14.2.5",
+    "qrcode.react": "^4.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "stripe": "^22.1.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

@@ -1,7 +1,10 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { getSupabaseServerClient } from "@/lib/auth/supabaseServer";
 import { hasPermission, isHqRole, type Permission } from "@/lib/domain/permissions";
 import { ROLE, type Role } from "@/lib/domain/roles";
+
+export type DjChapterOption = { chapterId: string; chapterName: string };
 import type { ChapterStatus } from "@/lib/domain/status";
 
 export type MembershipContext = {
@@ -18,12 +21,36 @@ export type UserContext = {
   memberships: MembershipContext[];
 };
 
+type MembershipRow = {
+  id: string;
+  chapter_id: string;
+  role: string;
+  status: string;
+  chapter: { id?: string; name?: string; status?: string } | { id?: string; name?: string; status?: string }[] | null;
+};
+
+function mapMembershipRows(userId: string, rows: MembershipRow[]): UserContext {
+  return {
+    userId,
+    memberships: rows.map((row) => {
+      const chapterRecord = Array.isArray(row.chapter) ? row.chapter[0] : row.chapter;
+
+      return {
+        membershipId: row.id,
+        chapterId: row.chapter_id,
+        chapterName: chapterRecord?.name ?? "Unknown Chapter",
+        chapterStatus: (chapterRecord?.status ?? "active") as ChapterStatus,
+        role: row.role as Role,
+        status: row.status as MembershipContext["status"]
+      };
+    })
+  };
+}
+
 /**
- * Loads authenticated user and active memberships (no redirect).
- * Canonical entry for both pages and API route handlers.
+ * Same membership load as {@link loadUserContext}, using an existing Supabase client (e.g. Route Handler client right after sign-in).
  */
-export async function loadUserContext(): Promise<UserContext | null> {
-  const supabase = getSupabaseServerClient();
+export async function loadUserContextFromSupabaseClient(supabase: SupabaseClient): Promise<UserContext | null> {
   const {
     data: { user }
   } = await supabase.auth.getUser();
@@ -42,21 +69,16 @@ export async function loadUserContext(): Promise<UserContext | null> {
     return null;
   }
 
-  return {
-    userId: user.id,
-    memberships: data.map((row) => {
-      const chapterRecord = Array.isArray(row.chapter) ? row.chapter[0] : row.chapter;
+  return mapMembershipRows(user.id, data as MembershipRow[]);
+}
 
-      return {
-        membershipId: row.id,
-        chapterId: row.chapter_id,
-        chapterName: chapterRecord?.name ?? "Unknown Chapter",
-        chapterStatus: (chapterRecord?.status ?? "active") as ChapterStatus,
-        role: row.role as Role,
-        status: row.status
-      };
-    })
-  };
+/**
+ * Loads authenticated user and active memberships (no redirect).
+ * Canonical entry for both pages and API route handlers.
+ */
+export async function loadUserContext(): Promise<UserContext | null> {
+  const supabase = getSupabaseServerClient();
+  return loadUserContextFromSupabaseClient(supabase);
 }
 
 export async function requireUserContext(): Promise<UserContext> {
@@ -154,4 +176,37 @@ export function findDjPortalMembership(
       entry.status === "active" &&
       hasPermission(entry.role, "dj.portal.view")
   );
+}
+
+/** Active DJ chapters for users who may use the DJ portal (deterministic multi-chapter selection). */
+export function listDjChapterOptions(context: UserContext): DjChapterOption[] {
+  return context.memberships
+    .filter(
+      (m) =>
+        m.status === "active" &&
+        m.role === ROLE.DJ &&
+        hasPermission(m.role, "dj.portal.view") &&
+        hasPermission(m.role, "dj.portal.multi_chapter.select")
+    )
+    .map((m) => ({ chapterId: m.chapterId, chapterName: m.chapterName }));
+}
+
+export function resolveDjPortalChapterId(
+  context: UserContext,
+  chapterIdFromQuery: string | undefined
+):
+  | { ok: true; chapterId: string }
+  | { ok: false; code: "chapter_context_required"; options: DjChapterOption[] }
+  | { ok: false; code: "no_dj_access" } {
+  const options = listDjChapterOptions(context);
+  if (options.length === 0) {
+    return { ok: false, code: "no_dj_access" };
+  }
+  if (options.length === 1) {
+    return { ok: true, chapterId: options[0]!.chapterId };
+  }
+  if (chapterIdFromQuery && options.some((o) => o.chapterId === chapterIdFromQuery)) {
+    return { ok: true, chapterId: chapterIdFromQuery };
+  }
+  return { ok: false, code: "chapter_context_required", options };
 }

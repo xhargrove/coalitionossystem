@@ -1,7 +1,8 @@
+import { HqCreateChapterForm } from "@/app/hq/chapters/HqCreateChapterForm";
 import { findPermissionMembership, requireUserContext } from "@/lib/auth/context";
 import { chapterStatusAccessMessage } from "@/lib/domain/chapterLifecycle";
 import { isChapterOperationError } from "@/lib/server/chapterErrors";
-import { listChaptersForHq } from "@/lib/server/chapterOperations";
+import { listChaptersForHq, listNetworksForChapterCreate } from "@/lib/server/chapterOperations";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,17 @@ export default async function HqChapterOperationsPage() {
   const allowed = findPermissionMembership(context, "chapter.manage");
   if (!allowed) {
     redirect("/hq");
+  }
+
+  const canCreate = !!findPermissionMembership(context, "chapter.create");
+
+  let networks: Awaited<ReturnType<typeof listNetworksForChapterCreate>> = [];
+  if (canCreate) {
+    try {
+      networks = await listNetworksForChapterCreate();
+    } catch {
+      networks = [];
+    }
   }
 
   let chapters: Awaited<ReturnType<typeof listChaptersForHq>> = [];
@@ -24,36 +36,51 @@ export default async function HqChapterOperationsPage() {
   }
 
   return (
-    <main style={{ padding: "2rem", maxWidth: 1200 }}>
-      <h1>HQ Chapter Operations</h1>
-      <p>HQ-authorized roles can create, update, and control chapter state.</p>
-      <section
-        style={{
-          border: "1px solid #ddd",
-          borderRadius: 8,
-          padding: "1rem",
-          marginTop: "1rem"
-        }}
-      >
-        <h2>Create Chapter (API)</h2>
-        <p>
-          Use <code>POST /api/hq/chapters</code> with network ID, slug, profile, and
-          location fields. UI workflows will be expanded in later phases.
-        </p>
-      </section>
-      <section style={{ marginTop: "1.5rem" }}>
-        <h2>Chapters</h2>
-        {chapters.length === 0 ? (
-          <p>No chapters found. Create the first chapter through HQ chapter API.</p>
+    <main className="cos-main cos-main--xl">
+      <p className="cos-backlink">
+        <a href="/hq">← HQ overview</a>
+      </p>
+      <p className="cos-ops-kicker">HQ chapters</p>
+      <h1 className="cos-page-title">Chapter operations</h1>
+      <p className="cos-page-subtitle">
+        Create and review chapters. Status transitions and head assignment use server-backed flows (permission-gated).
+      </p>
+
+      <section className="cos-panel">
+        <h2 className="cos-section-title">Create chapter</h2>
+        {canCreate ? (
+          networks.length === 0 ? (
+            <p className="cos-empty-honest">
+              No networks are visible for your account. Ensure at least one row exists in{" "}
+              <code className="cos-code">networks</code> and that your HQ role can read it (see migrations / seed). You
+              cannot create a chapter until a network is available.
+            </p>
+          ) : (
+            <HqCreateChapterForm networks={networks} />
+          )
         ) : (
-          <ul>
+          <p className="cos-empty-honest">
+            Your role does not include <code className="cos-code">chapter.create</code> — you can list chapters but
+            cannot create from the UI.
+          </p>
+        )}
+      </section>
+
+      <section className="cos-panel">
+        <h2 className="cos-section-title">Chapters</h2>
+        {chapters.length === 0 ? (
+          <p className="cos-empty-honest">No chapters yet — create one above (requires create permission).</p>
+        ) : (
+          <ul className="cos-list">
             {chapters.map((chapter) => (
-              <li key={chapter.id} style={{ marginBottom: "0.75rem" }}>
-                <strong>{chapter.name}</strong> ({chapter.slug}) - status: {chapter.status}
-                {chapter.city ? ` | city: ${chapter.city}` : ""}
-                {chapter.region ? ` | region: ${chapter.region}` : ""}
+              <li key={chapter.id}>
+                <strong>{chapter.name}</strong> ({chapter.slug}) — status: {chapter.status}
+                {chapter.city ? ` · ${chapter.city}` : ""}
+                {chapter.region ? ` · ${chapter.region}` : ""}
                 {chapterStatusAccessMessage(chapter.status) ? (
-                  <div>{chapterStatusAccessMessage(chapter.status)}</div>
+                  <div className="cos-muted-block" style={{ marginTop: "0.35rem", marginBottom: 0 }}>
+                    {chapterStatusAccessMessage(chapter.status)}
+                  </div>
                 ) : null}
               </li>
             ))}

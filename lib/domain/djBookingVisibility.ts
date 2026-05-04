@@ -23,7 +23,7 @@ export type DjBookingDetailView = {
   /** Participant commission line for this DJ, if approved and line exists. */
   myShareAmountMinor: number | null;
   currency: string;
-  /** Whether full booking notes are shown (never HQ-internal; same column as operators). */
+  /** DJ-visible booking notes only (`bookings.notes` — never operator-internal copy). */
   notes: string | null;
   /** Operational notice (chapter status, empty assignments, etc.). */
   notice: string | null;

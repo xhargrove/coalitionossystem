@@ -8,6 +8,11 @@
  * Optional: SUPABASE_SERVICE_ROLE_KEY — upserts DEV_LIVE_PROOF_BOOKING_ID fixture.
  * Optional: APP_BASE_URL — e.g. http://localhost:3000 — GET /api/hq/chapters without cookies (expect 401).
  *
+ * Phase 10 additions (when service role upserts fixtures):
+ * - booking_internal_notes: HQ/chapter operators see row; DJ + finance see 0 rows (RLS)
+ * - booking_operator_notes_patch_atomic + booking_replacement_assign_atomic denied for finance_admin
+ * - Multi-chapter DJ hint when seed has >1 DJ membership
+ *
  * Usage: node --env-file=.env scripts/verify-live-session.mjs
  *
  * Exit: 0 = pass, 1 = assertion failed, 2 = missing env / prerequisites
@@ -113,6 +118,19 @@ async function ensureFixtureBooking() {
     fail(`fixture upsert: ${error.message}`);
   }
   ok(`fixture booking ${DEV_LIVE_PROOF_BOOKING_ID} (service role)`);
+
+  const { error: niErr } = await admin.from("booking_internal_notes").upsert(
+    {
+      booking_id: DEV_LIVE_PROOF_BOOKING_ID,
+      body: "verify-live internal fixture (Phase 10)",
+      updated_by_user_id: headUser.id
+    },
+    { onConflict: "booking_id" }
+  );
+  if (niErr) {
+    fail(`fixture booking_internal_notes: ${niErr.message}`);
+  }
+  ok(`fixture booking_internal_notes for ${DEV_LIVE_PROOF_BOOKING_ID} (service role)`);
   return true;
 }
 
@@ -243,6 +261,83 @@ async function main() {
     ok(`record_finance_payment_atomic rejects empty allocations: ${error.message}`);
   });
 
+  // --- Phase 10: internal notes table RLS (fixture row must exist)
+  async function countInternalNotes(email, expect) {
+    await withSignedInClient(email, async (client) => {
+      const { count, error } = await client
+        .from("booking_internal_notes")
+        .select("booking_id", { count: "exact", head: true })
+        .eq("booking_id", effectiveBookingId);
+      if (error) {
+        fail(`${email} booking_internal_notes: ${error.message}`);
+      }
+      const n = count ?? 0;
+      if (n !== expect) {
+        fail(`${email} booking_internal_notes count expected ${expect}, got ${n}`);
+      }
+      ok(`${email} booking_internal_notes count=${n} (expected ${expect})`);
+    });
+  }
+
+  if (hasFixture) {
+    await countInternalNotes("dev+hq_admin@coalition.test", 1);
+    await countInternalNotes("dev+chapter_head@coalition.test", 1);
+    await countInternalNotes("dev+dj@coalition.test", 0);
+    await countInternalNotes("dev+finance@coalition.test", 0);
+  } else {
+    console.log("SKIP: Phase 10 internal-notes RLS counts (need fixture upsert + migration Phase 9).");
+  }
+
+  // Phase 10: finance cannot patch operator notes RPC
+  await withSignedInClient("dev+finance@coalition.test", async (client, uid) => {
+    const { error } = await client.rpc("booking_operator_notes_patch_atomic", {
+      p_booking_id: effectiveBookingId,
+      p_notes_dj_visible: "should-not-apply",
+      p_notes_internal: null,
+      p_actor_user_id: uid,
+      p_patch_dj_visible: true,
+      p_patch_internal: false
+    });
+    if (!error) {
+      fail("booking_operator_notes_patch_atomic should fail for finance_admin");
+    }
+    ok(`booking_operator_notes_patch_atomic blocked for finance_admin: ${error.message}`);
+  });
+
+  // Phase 10: finance cannot run replacement RPC (bogus ids — must fail before mutating)
+  await withSignedInClient("dev+finance@coalition.test", async (client, uid) => {
+    const { error } = await client.rpc("booking_replacement_assign_atomic", {
+      p_booking_id: effectiveBookingId,
+      p_old_participant_id: "00000000-0000-4000-8000-000000000099",
+      p_new_membership_id: "00000000-0000-4000-8000-000000000098",
+      p_participant_role: "talent",
+      p_actor_user_id: uid
+    });
+    if (!error) {
+      fail("booking_replacement_assign_atomic should fail for finance_admin");
+    }
+    ok(`booking_replacement_assign_atomic blocked for finance_admin: ${error.message}`);
+  });
+
+  // Multi-chapter DJ: informational (default seed is usually single chapter)
+  await withSignedInClient("dev+dj@coalition.test", async (client) => {
+    const { data, error } = await client
+      .from("memberships")
+      .select("chapter_id")
+      .eq("role", "dj");
+    if (error) {
+      fail(`dj memberships list: ${error.message}`);
+    }
+    const djChapters = [...new Set((data ?? []).map((r) => r.chapter_id))];
+    if (djChapters.length > 1) {
+      ok(`DJ seed has ${djChapters.length} DJ chapter rows — require ?chapterId= for deterministic portal`);
+    } else {
+      console.log(
+        "INFO: Default seed has a single DJ chapter — multi-chapter picker proof remains manual (add a second DJ membership to test)."
+      );
+    }
+  });
+
   // Booking HQ approve RPC: chapter_head → forbidden at gate
   await withSignedInClient("dev+chapter_head@coalition.test", async (client, uid) => {
     const { error } = await client.rpc("booking_hq_approve_with_commission_atomic", {
@@ -262,7 +357,9 @@ async function main() {
 
   console.log("");
   console.log("Live session + RLS checks passed.");
-  console.log("Reminder: browser redirects, lifecycle policy UI, full commission approval, and DJ portal pages remain manual — see docs/LIVE_RUNTIME_MATRIX.md");
+  console.log(
+    "Reminder: full decline→replacement happy path, browser-only multi-chapter UX, and lifecycle policy UI remain manual — see docs/LIVE_RUNTIME_MATRIX.md § Phase 10."
+  );
 }
 
 main().catch((err) => {

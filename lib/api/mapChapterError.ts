@@ -10,9 +10,17 @@ export function jsonFromChapterError(error: unknown): NextResponse {
     );
   }
 
+  if (error instanceof SyntaxError) {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
   if (error instanceof ZodError) {
+    const first = error.errors[0];
+    const hint = first
+      ? `${first.path.length ? `${first.path.join(".")}: ` : ""}${first.message}`
+      : "Validation failed";
     return NextResponse.json(
-      { error: "Validation failed", details: error.flatten() },
+      { error: hint, details: error.flatten() },
       { status: 400 }
     );
   }

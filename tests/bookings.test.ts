@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { assertCommissionLinesMatchGross } from "@/lib/domain/bookingCommission";
+import {
+  assertCommissionLinesMatchGross,
+  assertCommissionLinesMeetPerEventFeeRetention
+} from "@/lib/domain/bookingCommission";
 import {
   BOOKING_PAYOUT_STATUS,
   BOOKING_STATUS,
@@ -47,6 +50,58 @@ describe("assertCommissionLinesMatchGross", () => {
         lines: [
           { lineType: COMMISSION_LINE_TYPE.HQ, amountMinor: 50_00 },
           { lineType: COMMISSION_LINE_TYPE.HQ, amountMinor: 50_00 }
+        ]
+      })
+    ).toThrow();
+  });
+});
+
+describe("assertCommissionLinesMeetPerEventFeeRetention", () => {
+  const lines100 = [
+    { lineType: COMMISSION_LINE_TYPE.HQ, amountMinor: 20_00 },
+    { lineType: COMMISSION_LINE_TYPE.CHAPTER, amountMinor: 70_00 },
+    {
+      lineType: COMMISSION_LINE_TYPE.PARTICIPANT,
+      membershipId: "10000000-0000-4000-8000-000000000001",
+      amountMinor: 10_00
+    }
+  ];
+
+  it("allows any coherent split when per-event fee is prepaid", () => {
+    assertCommissionLinesMeetPerEventFeeRetention({
+      grossAmountMinor: 100_00,
+      chapterPerEventFeePrepaid: true,
+      lines: [
+        { lineType: COMMISSION_LINE_TYPE.HQ, amountMinor: 5_00 },
+        { lineType: COMMISSION_LINE_TYPE.CHAPTER, amountMinor: 85_00 },
+        {
+          lineType: COMMISSION_LINE_TYPE.PARTICIPANT,
+          membershipId: "10000000-0000-4000-8000-000000000001",
+          amountMinor: 10_00
+        }
+      ]
+    });
+    expect(true).toBe(true);
+  });
+
+  it("requires HQ line >= 20% of gross when fee not prepaid", () => {
+    assertCommissionLinesMeetPerEventFeeRetention({
+      grossAmountMinor: 100_00,
+      chapterPerEventFeePrepaid: false,
+      lines: lines100
+    });
+    expect(() =>
+      assertCommissionLinesMeetPerEventFeeRetention({
+        grossAmountMinor: 100_00,
+        chapterPerEventFeePrepaid: false,
+        lines: [
+          { lineType: COMMISSION_LINE_TYPE.HQ, amountMinor: 19_99 },
+          { lineType: COMMISSION_LINE_TYPE.CHAPTER, amountMinor: 70_01 },
+          {
+            lineType: COMMISSION_LINE_TYPE.PARTICIPANT,
+            membershipId: "10000000-0000-4000-8000-000000000001",
+            amountMinor: 10_00
+          }
         ]
       })
     ).toThrow();

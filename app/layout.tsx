@@ -1,4 +1,12 @@
 import type { ReactNode } from "react";
+import { Plus_Jakarta_Sans } from "next/font/google";
+import "./globals.css";
+
+const sans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap"
+});
 
 export const metadata = {
   title: "Coalition OS",
@@ -7,10 +15,8 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body style={{ margin: 0, fontFamily: "Inter, system-ui, sans-serif" }}>
-        {children}
-      </body>
+    <html lang="en" className={sans.variable}>
+      <body className="cos-body">{children}</body>
     </html>
   );
 }
